@@ -153,3 +153,102 @@ class UploadTests(TestCase):
 
         self.assertRedirects(
             response, f"{reverse('login')}?next={reverse('my_songs')}")
+
+
+@override_settings(MEDIA_ROOT=TEST_MEDIA_ROOT)
+class AdminApprovalTests(TestCase):
+    def setUp(self):
+        boss = User.objects.create_superuser(
+            username='boss', password='Lagos-afrobeat-2026')
+        self.first, self.second, self.untouched = [
+            Song.objects.create(title=title, artist_name='Ada',
+                                audio=fake_mp3(), uploader=boss)
+            for title in ('One', 'Two', 'Three')
+        ]
+        self.client.force_login(boss)
+        self.url = reverse('admin:songs_song_changelist')
+
+    def run_action(self, action):
+        self.client.post(self.url, {
+            'action': action,
+            '_selected_action': [self.first.pk, self.second.pk],
+        })
+        for song in (self.first, self.second, self.untouched):
+            song.refresh_from_db()
+
+    def test_approve_several_songs_at_once(self):
+        self.run_action('approve_songs')
+
+        self.assertEqual(self.first.status, Song.Status.APPROVED)
+        self.assertEqual(self.second.status, Song.Status.APPROVED)
+        self.assertEqual(self.untouched.status, Song.Status.PENDING)
+
+    def test_reject_several_songs_at_once(self):
+        self.run_action('reject_songs')
+
+        self.assertEqual(self.first.status, Song.Status.REJECTED)
+        self.assertEqual(self.second.status, Song.Status.REJECTED)
+        self.assertEqual(self.untouched.status, Song.Status.PENDING)
+
+    def test_list_has_a_player_for_each_song(self):
+        response = self.client.get(self.url)
+
+        self.assertContains(response, '<audio', count=3)
+        self.assertContains(response, self.first.audio.url)
+
+    def test_list_can_be_filtered_by_status(self):
+        Song.objects.filter(pk=self.first.pk).update(status=Song.Status.APPROVED)
+
+        response = self.client.get(self.url, {'status__exact': 'approved'})
+
+        self.assertEqual(list(response.context['cl'].result_list), [self.first])
+        self.assertContains(response, 'status__exact=pending')
+
+
+@override_settings(MEDIA_ROOT=TEST_MEDIA_ROOT)
+class SearchAndPlayTests(TestCase):
+    def setUp(self):
+        ada = User.objects.create_user(username='ada', password='x')
+
+        def song(title, artist, status):
+            return Song.objects.create(
+                title=title, artist_name=artist, status=status,
+                audio=fake_mp3(), uploader=ada)
+
+        self.eko = song('Eko Nights', 'Tunde', Song.Status.APPROVED)
+        self.sun = song('Sunrise', 'Chioma', Song.Status.APPROVED)
+        self.pending = song('Eko Pending', 'Tunde', Song.Status.PENDING)
+        self.rejected = song('Eko Rejected', 'Tunde', Song.Status.REJECTED)
+
+    def found(self, query=None):
+        data = {} if query is None else {'q': query}
+        response = self.client.get(reverse('home'), data)
+        return set(response.context['songs'])
+
+    def test_home_lists_only_approved_songs(self):
+        self.assertEqual(self.found(), {self.eko, self.sun})
+
+    def test_search_by_title_ignores_capitals(self):
+        self.assertEqual(self.found('eko'), {self.eko})
+
+    def test_search_by_artist_name(self):
+        self.assertEqual(self.found('chio'), {self.sun})
+
+    def test_search_never_shows_unapproved_songs(self):
+        self.assertEqual(self.found('Pending'), set())
+        self.assertEqual(self.found('Rejected'), set())
+
+    def test_empty_search_shows_all_approved_songs(self):
+        self.assertEqual(self.found('   '), {self.eko, self.sun})
+
+    def test_visitor_gets_a_player_for_each_song(self):
+        response = self.client.get(reverse('home'))
+
+        self.assertContains(response, '<audio', count=2)
+        self.assertContains(response, self.eko.audio.url)
+        self.assertNotContains(response, self.pending.audio.url)
+
+    def test_says_when_nothing_matches(self):
+        response = self.client.get(reverse('home'), {'q': 'zzz'})
+
+        self.assertContains(response, 'No songs match')

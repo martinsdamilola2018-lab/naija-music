@@ -3,4 +3,25 @@
 {% block content %}
   <h1>Naija Music</h1>
   <p>Music from upcoming Nigerian artists.</p>
+
+  <!-- A search only reads data, so it uses "get" and needs no CSRF token -->
+  <form method="get" action="{% url 'home' %}">
+    <input type="search" name="q" value="{{ query }}" placeholder="Song title or artist" aria-label="Search songs">
+    <button type="submit">Search</button>
+  </form>
+
+  <ul>
+    {% for song in songs %}
+      <li>
+        <p><strong>{{ song.title }}</strong> by {{ song.artist_name }}</p>
+        <audio controls preload="none" src="{{ song.audio.url }}"></audio>
+      </li>
+    {% empty %}
+      {% if query %}
+        <li>No songs match "{{ query }}". <a href="{% url 'home' %}">See all songs</a>.</li>
+      {% else %}
+        <li>No songs yet.</li>
+      {% endif %}
+    {% endfor %}
+  </ul>
 {% endblock %}
