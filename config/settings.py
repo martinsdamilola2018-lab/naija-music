@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
+import os
 from pathlib import Path
 
 from django.core.management.utils import get_random_secret_key
@@ -21,17 +22,31 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
-# The secret key lives in secret_key.txt, which Git ignores.
-# It is created automatically the first time the project runs.
-SECRET_KEY_FILE = BASE_DIR / 'secret_key.txt'
-if not SECRET_KEY_FILE.exists():
-    SECRET_KEY_FILE.write_text(get_random_secret_key())
-SECRET_KEY = SECRET_KEY_FILE.read_text().strip()
+# The live server sets the DJANGO_... environment variables (values handed to a
+# program from outside its code). On this computer none are set.
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+# The secret key: from the variable, or else secret_key.txt, which Git ignores
+# and which is created the first time the project runs.
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY')
+if not SECRET_KEY:
+    SECRET_KEY_FILE = BASE_DIR / 'secret_key.txt'
+    if not SECRET_KEY_FILE.exists():
+        SECRET_KEY_FILE.write_text(get_random_secret_key())
+    SECRET_KEY = SECRET_KEY_FILE.read_text().strip()
 
-ALLOWED_HOSTS = []
+# Debug pages show your code, so the live server sets DJANGO_DEBUG=0.
+DEBUG = os.environ.get('DJANGO_DEBUG', '1') != '0'
+
+# The web addresses the live site answers to, separated by commas.
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in os.environ.get('DJANGO_ALLOWED_HOSTS', '').split(',')
+    if host.strip()
+]
+
+# On the live site, only send login cookies over https.
+SESSION_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SECURE = not DEBUG
 
 
 # Application definition
@@ -133,6 +148,8 @@ USE_TZ = True
 STATIC_URL = 'static/'
 # Our own CSS lives in the static/ folder.
 STATICFILES_DIRS = [BASE_DIR / 'static']
+# "collectstatic" copies all stylesheets here for the live server.
+STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 # Files uploaded by users (songs) are saved in the media/ folder.
 MEDIA_URL = 'media/'
