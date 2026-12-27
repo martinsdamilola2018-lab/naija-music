@@ -1,10 +1,13 @@
 import shutil
 import tempfile
+from importlib import reload
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
-from django.urls import reverse
+from django.urls import clear_url_caches, reverse
+
+import config.urls
 
 from .models import Song
 
@@ -194,7 +197,7 @@ class AdminApprovalTests(TestCase):
         response = self.client.get(self.url)
 
         self.assertContains(response, '<audio', count=3)
-        self.assertContains(response, self.first.audio.url)
+        self.assertContains(response, reverse('song_audio', args=[self.first.pk]))
 
     def test_list_can_be_filtered_by_status(self):
         Song.objects.filter(pk=self.first.pk).update(status=Song.Status.APPROVED)
@@ -245,8 +248,8 @@ class SearchAndPlayTests(TestCase):
         response = self.client.get(reverse('home'))
 
         self.assertContains(response, '<audio', count=2)
-        self.assertContains(response, self.eko.audio.url)
-        self.assertNotContains(response, self.pending.audio.url)
+        self.assertContains(response, reverse('song_audio', args=[self.eko.pk]))
+        self.assertNotContains(response, reverse('song_audio', args=[self.pending.pk]))
 
     def test_says_when_nothing_matches(self):
         response = self.client.get(reverse('home'), {'q': 'zzz'})
@@ -274,4 +277,96 @@ class WholeJourneyTests(TestCase):
         self.client.logout()
 
         response = self.client.get(reverse('home'), {'q': 'eko'})
-        self.assertContains(response, song.audio.url)
+        self.assertContains(response, reverse('song_audio', args=[song.pk]))
+
+
+@override_settings(MEDIA_ROOT=TEST_MEDIA_ROOT)
+class SongFileTests(TestCase):
+    """The audio is b'ID3 test audio', which is 14 bytes long."""
+
+    def setUp(self):
+        self.ada = User.objects.create_user(username='ada', password='x')
+        self.other = User.objects.create_user(username='obi', password='x')
+        self.boss = User.objects.create_superuser(username='boss', password='x')
+
+    def make_song(self, status=Song.Status.APPROVED):
+        return Song.objects.create(
+            title='Eko', artist_name='Ada', audio=fake_mp3(),
+            uploader=self.ada, status=status)
+
+    def get(self, song, **headers):
+        response = self.client.get(
+            reverse('song_audio', args=[song.pk]), headers=headers)
+        if response.streaming:
+            response.body = b''.join(response.streaming_content)
+        else:
+            response.body = response.content
+        return response
+
+    def test_anyone_can_play_an_approved_song(self):
+        response = self.get(self.make_song())
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Content-Type'], 'audio/mpeg')
+        self.assertEqual(response['Accept-Ranges'], 'bytes')
+        self.assertIn('private', response['Cache-Control'])
+        self.assertEqual(response.body, b'ID3 test audio')
+
+    def test_unapproved_songs_are_hidden_from_other_people(self):
+        for status in (Song.Status.PENDING, Song.Status.REJECTED):
+            song = self.make_song(status)
+            self.assertEqual(self.get(song).status_code, 404)
+            self.client.force_login(self.other)
+            self.assertEqual(self.get(song).status_code, 404)
+            self.client.logout()
+
+    def test_uploader_and_admin_can_play_unapproved_songs(self):
+        song = self.make_song(Song.Status.PENDING)
+        for user in (self.ada, self.boss):
+            self.client.force_login(user)
+            self.assertEqual(self.get(song).status_code, 200)
+
+    def test_part_of_a_song_can_be_requested(self):
+        song = self.make_song()
+        cases = [('bytes=0-1', b'ID', 'bytes 0-1/14'),
+                 ('bytes=4-', b'test audio', 'bytes 4-13/14'),
+                 ('bytes=-5', b'audio', 'bytes 9-13/14'),
+                 ('bytes=9-999', b'audio', 'bytes 9-13/14')]
+        for asked, body, content_range in cases:
+            with self.subTest(asked):
+                response = self.get(song, Range=asked)
+                self.assertEqual(response.status_code, 206)
+                self.assertEqual(response.body, body)
+                self.assertEqual(response['Content-Range'], content_range)
+                self.assertEqual(response['Content-Length'], str(len(body)))
+
+    def test_impossible_or_broken_range_does_not_crash(self):
+        song = self.make_song()
+
+        response = self.get(song, Range='bytes=100-')
+
+        self.assertEqual(response.status_code, 416)
+        self.assertEqual(response['Content-Range'], 'bytes */14')
+        for broken in ('bytes=abc', 'bytes=5-2', 'bytes=-', 'lines=1-2'):
+            with self.subTest(broken):
+                self.assertEqual(self.get(song, Range=broken).status_code, 200)
+
+    def test_missing_file_gives_not_found(self):
+        song = self.make_song()
+        song.audio.storage.delete(song.audio.name)
+
+        self.assertEqual(self.get(song).status_code, 404)
+
+    def test_media_folder_is_not_open_to_the_web(self):
+        song = self.make_song()
+        # Build the addresses again with DEBUG on, as on this computer.
+        with override_settings(DEBUG=True):
+            reload(config.urls)
+            clear_url_caches()
+            try:
+                response = self.client.get(f'/media/{song.audio.name}')
+            finally:
+                reload(config.urls)
+                clear_url_caches()
+
+        self.assertEqual(response.status_code, 404)

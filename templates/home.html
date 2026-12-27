@@ -14,7 +14,7 @@
     {% for song in songs %}
       <li>
         <p><strong>{{ song.title }}</strong> by {{ song.artist_name }}</p>
-        <audio controls preload="none" src="{{ song.audio.url }}"></audio>
+        <audio controls preload="none" src="{% url 'song_audio' song.pk %}"></audio>
       </li>
     {% empty %}
       {% if query %}
