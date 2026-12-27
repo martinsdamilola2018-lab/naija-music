@@ -4,10 +4,10 @@
 
 {% block content %}
   <h1>My songs</h1>
-  <ul>
+  <ul class="songs">
     {% for song in songs %}
       <li>{{ song.title }} by {{ song.artist_name }}:
-        <strong>{{ song.get_status_display }}</strong>
+        <span class="status status-{{ song.status }}">{{ song.get_status_display }}</span>
         (uploaded {{ song.uploaded_at|date:"j M Y" }})</li>
     {% empty %}
       <li>You have not uploaded any songs yet. <a href="{% url 'upload' %}">Upload one</a>.</li>

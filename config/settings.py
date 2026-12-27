@@ -131,6 +131,8 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
 
 STATIC_URL = 'static/'
+# Our own CSS lives in the static/ folder.
+STATICFILES_DIRS = [BASE_DIR / 'static']
 
 # Files uploaded by users (songs) are saved in the media/ folder.
 MEDIA_URL = 'media/'

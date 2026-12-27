@@ -1,9 +1,10 @@
-<!doctype html>
+{% load static %}<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Naija Music{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'style.css' %}">
 </head>
 <body>
   <nav>
@@ -12,7 +13,7 @@
       <a href="{% url 'upload' %}">Upload a song</a>
       <a href="{% url 'my_songs' %}">My songs</a>
       <span>Logged in as {{ user.username }}</span>
-      <form method="post" action="{% url 'logout' %}" style="display: inline">
+      <form method="post" action="{% url 'logout' %}">
         {% csrf_token %}
         <button type="submit">Log out</button>
       </form>
@@ -23,7 +24,7 @@
   </nav>
   <main>
     {% for message in messages %}
-      <p>{{ message }}</p>
+      <p class="message">{{ message }}</p>
     {% endfor %}
     {% block content %}{% endblock %}
   </main>

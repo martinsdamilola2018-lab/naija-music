@@ -252,3 +252,26 @@ class SearchAndPlayTests(TestCase):
         response = self.client.get(reverse('home'), {'q': 'zzz'})
 
         self.assertContains(response, 'No songs match')
+
+
+@override_settings(MEDIA_ROOT=TEST_MEDIA_ROOT)
+class WholeJourneyTests(TestCase):
+    def test_sign_up_upload_approve_search_play(self):
+        password = 'Lagos-afrobeat-2026'
+        self.client.post(reverse('signup'), {
+            'username': 'ada', 'password1': password, 'password2': password})
+        self.client.post(reverse('upload'), {
+            'title': 'Eko', 'artist_name': 'Ada', 'audio': fake_mp3()})
+        song = Song.objects.get()
+        self.client.post(reverse('logout'))
+        self.assertNotContains(
+            self.client.get(reverse('home'), {'q': 'eko'}), '<audio')
+
+        User.objects.create_superuser(username='boss', password=password)
+        self.client.login(username='boss', password=password)
+        self.client.post(reverse('admin:songs_song_changelist'), {
+            'action': 'approve_songs', '_selected_action': [song.pk]})
+        self.client.logout()
+
+        response = self.client.get(reverse('home'), {'q': 'eko'})
+        self.assertContains(response, song.audio.url)
