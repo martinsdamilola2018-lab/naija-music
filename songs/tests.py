@@ -70,7 +70,8 @@ class UploadTests(TestCase):
             username='ada', password='Lagos-afrobeat-2026')
 
     def upload(self, audio, **extra):
-        data = {'title': 'Eko', 'artist_name': 'Ada', 'audio': audio, **extra}
+        data = {'title': 'Eko', 'artist_name': 'Ada', 'audio': audio,
+                'owns_rights': 'on', **extra}
         return self.client.post(reverse('upload'), data)
 
     def assertRefused(self, response, message):
@@ -264,7 +265,8 @@ class WholeJourneyTests(TestCase):
         self.client.post(reverse('signup'), {
             'username': 'ada', 'password1': password, 'password2': password})
         self.client.post(reverse('upload'), {
-            'title': 'Eko', 'artist_name': 'Ada', 'audio': fake_mp3()})
+            'title': 'Eko', 'artist_name': 'Ada', 'audio': fake_mp3(),
+            'owns_rights': 'on'})
         song = Song.objects.get()
         self.client.post(reverse('logout'))
         self.assertNotContains(
@@ -370,3 +372,33 @@ class SongFileTests(TestCase):
                 clear_url_caches()
 
         self.assertEqual(response.status_code, 404)
+
+
+@override_settings(MEDIA_ROOT=TEST_MEDIA_ROOT)
+class OwnershipAndReportTests(TestCase):
+    def setUp(self):
+        ada = User.objects.create_user(username='ada', password='x')
+        self.client.force_login(ada)
+
+    def test_upload_without_the_tick_is_refused(self):
+        response = self.client.post(reverse('upload'), {
+            'title': 'Eko', 'artist_name': 'Ada', 'audio': fake_mp3()})
+
+        self.assertContains(response, 'This field is required.')
+        self.assertFalse(Song.objects.exists())
+
+    def test_upload_page_asks_for_confirmation(self):
+        response = self.client.get(reverse('upload'))
+
+        self.assertContains(
+            response, 'I own this song or have permission to share it')
+
+    def test_every_page_has_a_report_link(self):
+        for name in ('home', 'upload', 'my_songs'):
+            with self.subTest(name):
+                response = self.client.get(reverse(name))
+
+                self.assertContains(response, 'Report a stolen song')
+                self.assertContains(
+                    response, 'mailto:ahmedmartins2001@gmail.com'
+                    '?subject=Report%20a%20stolen%20song')

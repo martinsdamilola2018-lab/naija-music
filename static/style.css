@@ -68,3 +68,5 @@ audio { display: block; width: 100%; }
 .status-pending { background: #fdeeba; }
 .status-approved { background: #c9efd9; }
 .status-rejected { background: #fbd5d5; }
+
+footer { max-width: 40rem; margin: 2rem auto 0; padding: 1rem; font-size: 0.875rem; }
